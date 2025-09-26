@@ -1,0 +1,83 @@
+// ticketBooking.js
+const express = require("express");
+const app = express();
+
+app.use(express.json());
+
+// In-memory seat state
+const totalSeats = 10;
+let seats = Array(totalSeats).fill(null); // null = available
+let lockedSeats = new Set(); // keep track of locked seats
+
+// Utility: check seat availability
+function isAvailable(seatNumber) {
+  return seats[seatNumber] === null && !lockedSeats.has(seatNumber);
+}
+
+// Lock seat temporarily
+function lockSeat(seatNumber) {
+  lockedSeats.add(seatNumber);
+  // Auto-release lock after 5 seconds if not confirmed
+  setTimeout(() => {
+    if (lockedSeats.has(seatNumber)) {
+      console.log(`🔓 Seat ${seatNumber} lock expired.`);
+      lockedSeats.delete(seatNumber);
+    }
+  }, 5000);
+}
+
+// Routes
+
+// View all seats
+app.get("/seats", (req, res) => {
+  res.json(seats.map((s, i) => ({ seat: i, status: s || "Available" })));
+});
+
+// Try to reserve (lock) a seat
+app.post("/reserve", (req, res) => {
+  const { seatNumber, user } = req.body;
+  if (seatNumber < 0 || seatNumber >= totalSeats) {
+    return res.status(400).json({ error: "Invalid seat number" });
+  }
+
+  if (!isAvailable(seatNumber)) {
+    return res.status(409).json({ error: "Seat not available" });
+  }
+
+  lockSeat(seatNumber);
+  res.json({ message: `Seat ${seatNumber} locked for ${user}. Confirm within 5s.` });
+});
+
+// Confirm booking
+app.post("/confirm", (req, res) => {
+  const { seatNumber, user } = req.body;
+
+  if (!lockedSeats.has(seatNumber)) {
+    return res.status(409).json({ error: "Seat not locked or lock expired" });
+  }
+
+  seats[seatNumber] = user;
+  lockedSeats.delete(seatNumber);
+  res.json({ message: `✅ Seat ${seatNumber} booked successfully by ${user}` });
+});
+
+// Cancel booking (if locked or booked)
+app.post("/cancel", (req, res) => {
+  const { seatNumber, user } = req.body;
+
+  if (seats[seatNumber] === user) {
+    seats[seatNumber] = null;
+    return res.json({ message: `🗑️ Booking cancelled for seat ${seatNumber}` });
+  }
+
+  if (lockedSeats.has(seatNumber)) {
+    lockedSeats.delete(seatNumber);
+    return res.json({ message: `🔓 Lock released for seat ${seatNumber}` });
+  }
+
+  res.status(400).json({ error: "Seat not booked/locked by this user" });
+});
+
+app.listen(3000, () => {
+  console.log("🎟️ Ticket booking system running on http://localhost:3000");
+});
